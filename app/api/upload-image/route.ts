@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { uploadToMinio } from "@/lib/minio";
+import { uploadImage } from "@/lib/image-storage";
 
 export async function POST(req: Request) {
   try {
@@ -24,10 +24,7 @@ export async function POST(req: Request) {
       console.log(`[Upload] File ${i}: ${file.name}, size: ${file.size} bytes`);
     });
 
-    const uploadPromises = files.map((file) => uploadToMinio(file));
-    const uploadedFiles = await Promise.all(uploadPromises);
-
-    const urls = uploadedFiles.map((file) => file.url);
+    const urls = await Promise.all(files.map((file) => uploadImage(file)));
 
     console.log("[Upload] Upload successful");
     return NextResponse.json({ urls });
