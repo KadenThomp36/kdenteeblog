@@ -18,10 +18,6 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "fh03ubavgscibyy3.public.blob.vercel-storage.com",
       },
-      {
-        protocol: "https",
-        hostname: "minio.tail2c61c0.ts.net",
-      },
     ],
   },
 };
