@@ -136,6 +136,81 @@ function MobileToolbarGroup({
   );
 }
 
+const UPLOADS_AT_ONCE = 3;
+
+interface UploadedPhoto {
+  url: string;
+  exif: string | null;
+}
+
+function imageFiles(data: DataTransfer | null): File[] {
+  return Array.from(data?.files ?? []).filter((file) =>
+    file.type.startsWith("image/"),
+  );
+}
+
+// Camera details to show under a photo, such as "Canon EOS R5 • f/2.8 • 1/250s"
+async function readCameraDetails(file: File): Promise<string | null> {
+  try {
+    const exif = await exifr.parse(file);
+    if (!exif) return null;
+
+    const parts: string[] = [];
+    if (exif.Make && exif.Model) {
+      // Remove make from model if it's duplicated (e.g., "Canon Canon EOS R5" -> "Canon EOS R5")
+      parts.push(`${exif.Make} ${exif.Model.replace(exif.Make, "").trim()}`);
+    } else if (exif.Model) {
+      parts.push(exif.Model);
+    }
+    if (exif.FNumber) {
+      parts.push(`f/${Math.round(exif.FNumber * 10) / 10}`);
+    }
+    if (exif.ExposureTime) {
+      parts.push(
+        exif.ExposureTime < 1
+          ? `1/${Math.round(1 / exif.ExposureTime)}s`
+          : `${Math.round(exif.ExposureTime * 100) / 100}s`,
+      );
+    }
+    if (exif.ISO) {
+      parts.push(`ISO ${Math.round(exif.ISO)}`);
+    }
+    if (exif.FocalLength) {
+      parts.push(`${Math.round(exif.FocalLength)}mm`);
+    }
+    return parts.length > 0 ? parts.join(" • ") : null;
+  } catch {
+    return null;
+  }
+}
+
+async function uploadPhoto(file: File): Promise<UploadedPhoto> {
+  // Read camera details from the original, since compression strips them
+  const exif = await readCameraDetails(file);
+
+  const compressed = await imageCompression(file, {
+    maxSizeMB: 4,
+    maxWidthOrHeight: 2048,
+    useWebWorker: true,
+  });
+
+  const formData = new FormData();
+  formData.append("files", compressed);
+  const response = await fetch("/api/upload-image", {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new Error(`Upload of ${file.name} failed (${response.status})`);
+  }
+
+  const { urls } = await response.json();
+  if (!urls?.[0]) {
+    throw new Error(`Upload of ${file.name} returned no URL`);
+  }
+  return { url: urls[0], exif };
+}
+
 export function Editor({ content, onChange }: EditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -178,35 +253,19 @@ export function Editor({ content, onChange }: EditorProps) {
           "prose prose-lg dark:prose-invert max-w-none focus:outline-none min-h-[300px] sm:min-h-[500px] p-4 sm:p-6",
       },
       handleDrop: (view, event, slice, moved) => {
-        if (
-          !moved &&
-          event.dataTransfer?.files &&
-          event.dataTransfer.files[0]
-        ) {
-          const file = event.dataTransfer.files[0];
-          if (file.type.startsWith("image/")) {
-            event.preventDefault();
-            handleImageUpload([file]);
-            return true;
-          }
-        }
-        return false;
+        if (moved) return false;
+        const images = imageFiles(event.dataTransfer);
+        if (images.length === 0) return false;
+        event.preventDefault();
+        handleImageUpload(images);
+        return true;
       },
       handlePaste: (view, event) => {
-        const items = event.clipboardData?.items;
-        if (items) {
-          for (let i = 0; i < items.length; i++) {
-            if (items[i].type.startsWith("image/")) {
-              const file = items[i].getAsFile();
-              if (file) {
-                event.preventDefault();
-                handleImageUpload([file]);
-                return true;
-              }
-            }
-          }
-        }
-        return false;
+        const images = imageFiles(event.clipboardData);
+        if (images.length === 0) return false;
+        event.preventDefault();
+        handleImageUpload(images);
+        return true;
       },
     },
     onUpdate: ({ editor }) => {
@@ -220,111 +279,46 @@ export function Editor({ content, onChange }: EditorProps) {
   }
 
   const handleImageUpload = useCallback(async (files: File[]) => {
-    if (!files || files.length === 0) return;
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    if (images.length === 0) return;
 
     setIsUploading(true);
 
     try {
-      // Extract EXIF data from the ORIGINAL file before compression
-      let exifString: string | null = null;
-      try {
-        const exifData = await exifr.parse(files[0]);
-        console.log("EXIF data extracted:", exifData);
-        if (exifData) {
-          const parts: string[] = [];
-
-          // Camera name (Make and Model)
-          if (exifData.Make && exifData.Model) {
-            // Remove make from model if it's duplicated (e.g., "Canon Canon EOS R5" -> "Canon EOS R5")
-            const model = exifData.Model.replace(exifData.Make, "").trim();
-            parts.push(`${exifData.Make} ${model}`);
-          } else if (exifData.Model) {
-            parts.push(exifData.Model);
-          }
-
-          // Aperture (f-number)
-          if (exifData.FNumber) {
-            parts.push(`f/${Math.round(exifData.FNumber * 10) / 10}`);
-          }
-
-          // Shutter speed
-          if (exifData.ExposureTime) {
-            if (exifData.ExposureTime < 1) {
-              parts.push(`1/${Math.round(1 / exifData.ExposureTime)}s`);
-            } else {
-              parts.push(`${Math.round(exifData.ExposureTime * 100) / 100}s`);
-            }
-          }
-
-          // ISO
-          if (exifData.ISO) {
-            parts.push(`ISO ${Math.round(exifData.ISO)}`);
-          }
-
-          // Focal length
-          if (exifData.FocalLength) {
-            parts.push(`${Math.round(exifData.FocalLength)}mm`);
-          }
-
-          if (parts.length > 0) {
-            exifString = parts.join(" • ");
-            console.log("EXIF string created:", exifString);
-          }
-        }
-      } catch (exifError) {
-        console.log("No EXIF data found:", exifError);
+      // One request per photo keeps each under Vercel's 4.5MB request limit.
+      // Results keep the order the photos were added in.
+      const results: PromiseSettledResult<UploadedPhoto>[] = [];
+      for (let i = 0; i < images.length; i += UPLOADS_AT_ONCE) {
+        const batch = images.slice(i, i + UPLOADS_AT_ONCE);
+        results.push(...(await Promise.allSettled(batch.map(uploadPhoto))));
       }
 
-      // Compress images after extracting EXIF
-      const options = {
-        maxSizeMB: 4,
-        maxWidthOrHeight: 2048,
-        useWebWorker: true,
-      };
-
-      const compressedFiles = await Promise.all(
-        Array.from(files).map((file) => imageCompression(file, options)),
+      const uploaded = results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
       );
-
-      const formData = new FormData();
-      compressedFiles.forEach((file) => {
-        formData.append("files", file);
-      });
-
-      const response = await fetch("/api/upload-image", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        throw new Error("Upload failed");
-      }
-
-      const data = await response.json();
-
-      if (data.urls && data.urls.length > 0 && editorRef.current) {
-        const currentEditor = editorRef.current;
-        data.urls.forEach((url: string) => {
-          currentEditor
-            .chain()
-            .focus()
-            .insertContent({
+      if (uploaded.length > 0) {
+        editorRef.current
+          ?.chain()
+          .focus()
+          .insertContent(
+            uploaded.map(({ url, exif }) => ({
               type: "imageWithCaption",
-              attrs: {
-                src: url,
-                alt: "",
-                caption: null,
-                exif: exifString,
-              },
-            })
-            .run();
-        });
+              attrs: { src: url, alt: "", caption: null, exif },
+            })),
+          )
+          .run();
       }
-    } catch (error) {
-      console.error("Upload error:", error);
-      alert(
-        `Upload failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
+
+      const failed = images.filter((_, i) => results[i].status === "rejected");
+      if (failed.length > 0) {
+        console.error(
+          "Upload errors:",
+          results.flatMap((r) => (r.status === "rejected" ? [r.reason] : [])),
+        );
+        alert(
+          `Couldn't upload ${failed.map((file) => file.name).join(", ")}. Please try again.`,
+        );
+      }
     } finally {
       setIsUploading(false);
     }
@@ -339,6 +333,8 @@ export function Editor({ content, onChange }: EditorProps) {
     if (files) {
       handleImageUpload(Array.from(files));
     }
+    // Reset so the same photos can be picked again after a failed upload
+    e.target.value = "";
   };
 
   const addLink = useCallback(() => {
