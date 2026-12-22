@@ -7,7 +7,7 @@ A minimal, modern blog platform built with Next.js, featuring beautiful typograp
 - 🎨 Beautiful minimal UI with modern typography
 - 🌓 Light and dark mode support
 - 📝 Rich text editor with Tiptap
-- 🖼️ Image uploads with UploadThing
+- 🖼️ Image uploads to Vercel Blob
 - 🔐 Authentication with NextAuth.js
 - 📱 Fully responsive design (mobile and desktop)
 - ⚡ Built with Next.js 15 App Router
@@ -21,7 +21,7 @@ A minimal, modern blog platform built with Next.js, featuring beautiful typograp
 - **Database**: SQLite + Prisma
 - **Authentication**: NextAuth.js
 - **Rich Text Editor**: Tiptap
-- **File Storage**: UploadThing
+- **File Storage**: Vercel Blob (`BLOB_READ_WRITE_TOKEN`, set by connecting the store to the Vercel project)
 - **Language**: TypeScript
 
 ## Getting Started
@@ -47,7 +47,7 @@ npm install
 3. Set up environment variables:
 The `.env.local` file is already configured with:
 - Database URL (SQLite)
-- UploadThing credentials
+- Vercel Blob token (`BLOB_READ_WRITE_TOKEN`)
 - NextAuth configuration
 
 **Important**: Change the `NEXTAUTH_SECRET` in production:
@@ -85,7 +85,7 @@ npm run dev
    - Title (required)
    - Slug (auto-generated from title, but editable)
    - Excerpt (optional summary)
-   - Cover Image (optional - upload via UploadThing)
+   - Cover Image (optional)
    - Content (rich text editor with formatting options)
 4. Choose to save as draft or publish immediately
 
@@ -115,7 +115,7 @@ Click the sun/moon icon in the header to switch between:
 │   ├── api/               # API routes
 │   │   ├── auth/          # Authentication endpoints
 │   │   ├── posts/         # Post CRUD operations
-│   │   └── uploadthing/   # File upload handlers
+│   │   └── upload-image/  # Image upload handler
 │   ├── posts/             # Public post pages
 │   ├── login/             # Login page
 │   ├── register/          # Registration page
@@ -128,7 +128,7 @@ Click the sun/moon icon in the header to switch between:
 ├── lib/                   # Utility functions
 │   ├── db.ts             # Prisma client
 │   ├── utils.ts          # Helper functions
-│   └── uploadthing.ts    # UploadThing config
+│   └── image-storage.ts  # Vercel Blob uploads
 ├── prisma/               # Database schema and migrations
 │   └── schema.prisma     # Database models
 └── types/                # TypeScript type definitions
@@ -148,7 +148,7 @@ The blog uses the following main models:
 - `POST /api/auth/register` - Create new user account
 - `POST /api/auth/[...nextauth]` - NextAuth authentication
 - `POST /api/posts` - Create new blog post
-- `POST /api/uploadthing` - Upload images
+- `POST /api/upload-image` - Upload images
 
 ## Customization
 
@@ -182,7 +182,7 @@ import { YourFont } from "next/font/google"
    - `DATABASE_URL` (use a production database like PostgreSQL)
    - `NEXTAUTH_URL` (your production URL)
    - `NEXTAUTH_SECRET` (generate a secure secret)
-   - `UPLOADTHING_TOKEN` and `UPLOADTHING_SECRET`
+   - `BLOB_READ_WRITE_TOKEN` (added when you connect a public Vercel Blob store)
 4. Deploy!
 
 ### Important for Production
